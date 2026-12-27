@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta name="robots" content="noindex">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Human Pursuit camera test</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #12141a; color: #fff; font: 17px/1.5 -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif; overflow: hidden; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; -webkit-user-select: none; user-select: none; }
+  #cover { position: fixed; inset: 0; padding: 20px max(24px, env(safe-area-inset-left)); overflow: auto; background: #12141a; z-index: 2; }
+  #cover > div { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 24px; margin: 0 0 8px; }
+  p { margin: 0 0 10px; }
+  button { font: inherit; font-size: 20px; padding: 12px 28px; border: 0; border-radius: 12px; background: #2f7df6; color: #fff; }
+  button:disabled { background: #444b5a; }
+  #turn { display: none; position: fixed; inset: 0; z-index: 3; background: #12141a; align-items: center; justify-content: center; text-align: center; font-size: 22px; }
+  body.playing.portrait #turn { display: flex; }
+</style>
+</head>
+<body>
+<canvas id="game" tabindex="-1"></canvas>
+<div id="cover"><div>
+  <h1>Camera test · 相機測試</h1>
+  <p>Stand the phone on its long side, 2 to 3 metres away, and film yourself from the side. Press <b>Start</b> in the game and allow the camera. Then do 5 slow squats.</p>
+  <p>把手機橫放，離你 2 到 3 公尺，從側面拍。在遊戲裡按 <b>Start</b>（開始）並允許使用相機，然後慢慢做 5 下深蹲。</p>
+  <p>Your video stays on this device. · 影片不會離開這台裝置。</p>
+  <button id="go" disabled>Loading… 載入中…</button>
+  <p id="note" role="status"></p>
+</div></div>
+<div id="turn">Turn the phone on its side<br>請把手機轉成橫的</div>
+<script>
+  const canvas = document.getElementById("game"), cover = document.getElementById("cover");
+  const go = document.getElementById("go"), note = document.getElementById("note");
+  const look = () => document.body.classList.toggle("portrait", innerHeight > innerWidth);
+  addEventListener("resize", look);
+  look();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    note.textContent = "This browser gives no camera here. Open the link in Safari itself. · 這個瀏覽器無法使用相機，請直接用 Safari 開啟連結。";
+  }
+  // Unity stretches every camera picture to the size it asked for. A stretched body has wrong angles, so keep the shape
+  // and leave the rest black. The camera itself may answer in the shape it likes.
+  const draw = CanvasRenderingContext2D.prototype.drawImage;
+  CanvasRenderingContext2D.prototype.drawImage = function (source, ...numbers) {
+    if (!(source instanceof HTMLVideoElement) || numbers.length !== 8) return draw.call(this, source, ...numbers);
+    const [, , width, height, , , wide, high] = numbers, part = Math.min(wide / width, high / height);
+    this.fillStyle = "#000";
+    this.fillRect(0, 0, wide, high);
+    draw.call(this, source, 0, 0, width, height, (wide - width * part) / 2, (high - height * part) / 2, width * part, height * part);
+  };
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    navigator.mediaDevices.getUserMedia = wish => {
+      if (wish.video && wish.video.width) {
+        wish = { audio: false, video: { deviceId: wish.video.deviceId, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } } };
+      }
+      return MediaDevices.prototype.getUserMedia.call(navigator.mediaDevices, wish);
+    };
+  }
+  // Without this an iPhone would show the camera full screen, or not at all.
+  const make = document.createElement;
+  document.createElement = function (name, ...rest) {
+    const made = make.call(this, name, ...rest);
+    if (String(name).toLowerCase() === "video") {
+      made.muted = made.playsInline = true;
+      made.setAttribute("playsinline", "");
+    }
+    return made;
+  };
+  const script = document.createElement("script");
+  script.src = "Build/CameraTest.loader.js";
+  script.onload = () => createUnityInstance(canvas, {
+    dataUrl: "Build/CameraTest.data.unityweb",
+    frameworkUrl: "Build/CameraTest.framework.js.unityweb",
+    codeUrl: "Build/CameraTest.wasm.unityweb",
+    streamingAssetsUrl: "StreamingAssets",
+    companyName: "Real Physics Game",
+    productName: "Human Pursuit",
+    productVersion: "0.1.0",
+    devicePixelRatio: Math.min(devicePixelRatio || 1, 2),
+  }, part => { go.textContent = `Loading… 載入中… ${Math.round(part * 100)}%`; })
+    .then(game => {
+      window.game = game;
+      go.disabled = false;
+      go.textContent = "Open · 開啟";
+    })
+    .catch(problem => { go.textContent = "Did not load · 無法載入"; note.textContent = problem; });
+  script.onerror = () => { go.textContent = "Did not load · 無法載入"; };
+  document.body.appendChild(script);
+  go.onclick = () => { cover.style.display = "none"; document.body.classList.add("playing"); };
+</script>
+</body>
+</html>
